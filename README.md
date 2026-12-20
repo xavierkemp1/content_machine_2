@@ -26,7 +26,9 @@ python scripts/run_pipeline.py
 | `REDDIT_CLIENT_ID` | Reddit API client ID |
 | `REDDIT_CLIENT_SECRET` | Reddit API client secret |
 | `REDDIT_USER_AGENT` | Reddit API user agent string |
-| `TWITTERAPI_IO_KEY` | [twitterapi.io](https://twitterapi.io) API key — used instead of the official X Bearer Token |
+| `TWITTERAPI_IO_KEY` | Legacy X source. [TwitterAPI.io](https://twitterapi.io/) closed on 2026-12-19. |
+| `CONTENT_X_PROVIDER` | Optional. Select `blipbird` to use the existing X account list with Blipbird. |
+| `BLIPBIRD_API_KEY` | X timeline credential for this selection only. |
 | `OPENAI_API_KEY` | OpenAI API key for ranking and rewriting |
 
 Optional model overrides (defaults shown):
@@ -72,6 +74,8 @@ CAPTION_ACTIVE_WORD_COLOR=&H0038FF&
 SEPARATE_CAPTION_TTS_REWRITE=1
 VOICE_PROFILE=en_GB-northern_english_male-medium
 ```
+
+When X sourcing is enabled, each account reads one timeline page. Blipbird bills returned posts before the lookback, likes and replies filters. Set `x.enabled` to `false` to stop X requests, or remove the two new variables to revert provider selection.
 
 Sources (Reddit subreddits, X accounts) and thresholds are configured in `config/sources.json`.
 
