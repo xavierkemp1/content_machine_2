@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import logging
 import os
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request
 
 from .config import load_json
@@ -26,14 +27,23 @@ def _parse_datetime(value: str) -> datetime:
     if value.endswith("Z"):
         value = value.replace("Z", "+00:00")
 
-    return datetime.fromisoformat(value)
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        # X timelines can use "Wed Oct 10 20:19:24 +0000 2018".
+        return parsedate_to_datetime(value)
 
 def _is_within_lookback(created_at: datetime, lookback_hours: int) -> bool:
     threshold = datetime.now(tz=timezone.utc) - timedelta(hours=lookback_hours)
     return created_at >= threshold
 
 def _request_json(url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
-    request = Request(url=url, headers=headers or {})
+    request = Request(url=url)
+    for name, value in (headers or {}).items():
+        if name.lower() == "x-api-key":
+            request.add_unredirected_header(name, value)
+        else:
+            request.add_header(name, value)
     return request_json_with_retries(request, operation=f"GET {url}", timeout=20, max_attempts=3)
 
 def fetch_reddit_posts() -> list[RawPost]:
@@ -112,15 +122,18 @@ def fetch_reddit_posts() -> list[RawPost]:
     return normalized
 
 def fetch_x_posts() -> list[RawPost]:
-    """Fetch and normalize X posts via twitterapi.io according to config thresholds."""
+    """Fetch and normalize X posts according to config thresholds."""
 
     cfg = load_json("config/sources.json").get("x", {})
     if not cfg.get("enabled", False):
         return []
 
-    api_key = os.getenv("TWITTERAPI_IO_KEY", "").strip()
+    blipbird = os.getenv("CONTENT_X_PROVIDER") == "blipbird"
+    endpoint = "https://api.blipbird.com/twitter/user/last_tweets" if blipbird else _TWITTERAPI_IO_URL
+    key_name = "BLIPBIRD_API_KEY" if blipbird else "TWITTERAPI_IO_KEY"
+    api_key = os.getenv(key_name, "").strip()
     if not api_key:
-        logger.warning("Skipping X sourcing because TWITTERAPI_IO_KEY is not set.")
+        logger.warning("Skipping X sourcing because %s is not set.", key_name)
         return []
 
     min_likes = int(cfg.get("min_likes", 0))
@@ -135,14 +148,15 @@ def fetch_x_posts() -> list[RawPost]:
         if not handle:
             continue
 
-        url = f"{_TWITTERAPI_IO_URL}?userName={handle}"
+        url = endpoint + "?" + urlencode({"userName": handle})
         try:
             payload = _request_json(url, headers={"X-API-Key": api_key})
         except Exception:
-            logger.error("Unable to fetch tweets for @%s from twitterapi.io.", handle)
+            logger.error("Unable to fetch tweets for @%s.", handle)
             continue
 
-        for tweet in payload.get("tweets", []):
+        tweets = payload.get("tweets") or (payload.get("data") or {}).get("tweets") or []
+        for tweet in tweets:
             # Skip retweets and replies
             text = (tweet.get("text") or "").strip()
             if not text or text.startswith("RT ") or tweet.get("isReply"):
